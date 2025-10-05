@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>VSE Stock Trainer — Live (5s)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{--bg:#f5f7fb;--card:#fff;--text:#111;--muted:#475569;--accent:#0f1724}
+    body{font-family:system-ui,-apple-system,"Segoe UI",Roboto, sans-serif;margin:0;padding:0;background:var(--bg);color:var(--text)}
+    header{background:var(--accent);color:#fff;padding:12px 20px;display:flex;justify-content:space-between;align-items:center}
+    header h1{margin:0;font-size:18px}
+    .container{padding:20px;max-width:1200px;margin:20px auto;background:var(--card);border-radius:10px;box-shadow:0 6px 20px rgba(10,20,40,0.06)}
+    .row{display:flex;gap:16px;align-items:flex-start}
+    input,button,select{padding:10px;border-radius:6px;border:1px solid #cbd5e1;font-size:14px}
+    button{cursor:pointer;background:var(--accent);color:#fff;border:none}
+    .hidden{display:none}
+    .card{padding:12px;border-radius:8px;background:var(--card);box-shadow:0 4px 10px rgba(15,23,42,0.04);margin-bottom:12px}
+    .small{font-size:13px;color:var(--muted)}
+    .danger{color:#dc2626}
+    .search-suggestions{background:var(--card);border:1px solid #e2e8f0;margin-top:6px;max-height:260px;overflow:auto;border-radius:6px;position:absolute;z-index:40;width:calc(100% - 24px)}
+    .suggest-item{padding:8px;cursor:pointer;border-bottom:1px solid #f1f5f9}
+    .suggest-item:hover{background:#f3f7fb}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{text-align:left;padding:8px;border-bottom:1px solid #f1f5f9}
+    footer{text-align:center;padding:16px;color:var(--muted);font-size:13px;margin-top:20px}
+    .theme-toggle{background:#334155;border:none;color:white;padding:8px 10px;border-radius:6px;cursor:pointer}
+    .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:100}
+    .modal{background:var(--card);padding:16px;border-radius:8px;width:95%;max-width:900px;max-height:85vh;overflow:auto}
+    @media(max-width:900px){.row{flex-direction:column}}
+  </style>
+
+  <!-- Lightweight Charts for live intraday chart -->
+  <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <header>
+    <h1>VSE Stock Trainer — Live (5s)</h1>
+    <div>
+      <button id="themeBtn" class="theme-toggle">Toggle Theme</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Common password -->
+    <section id="commonView" class="card">
+      <h2>Enter common password</h2>
+      <input id="commonInput" type="password" placeholder="Enter common password" style="width:100%; margin-bottom:8px" />
+      <div style="margin-top:8px">
+        <button id="commonBtn">Continue</button>
+        <span id="commonErr" class="small danger" style="margin-left:12px"></span>
+      </div>
+      <p class="small" style="margin-top:10px">Common password for all users (demo): <b>vse2k25</b>. Admin: <b>admin6@vse.com</b></p>
+    </section>
+
+    <!-- Auth -->
+    <section id="authView" class="card hidden">
+      <h2>Login / Register</h2>
+      <input id="nameInput" placeholder="Full name" style="width:100%; margin-bottom:8px" />
+      <input id="emailInput" placeholder="Email" style="width:100%; margin-bottom:8px" />
+      <input id="passInput" type="password" placeholder="Password" style="width:100%; margin-bottom:8px" />
+      <div style="display:flex;gap:8px">
+        <button id="authBtn">Login / Register</button>
+        <button id="adminQuick" style="background:#065f46">Fill Admin</button>
+      </div>
+      <p id="authMsg" class="small" style="margin-top:8px"></p>
+    </section>
+
+    <!-- Dashboard -->
+    <section id="dashView" class="hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <h2>Dashboard</h2>
+          <div class="small">User: <b id="labelName"></b> — <span id="labelEmail"></span></div>
+        </div>
+        <div>
+          <button id="btnLogout" style="background:#ef4444">Logout</button>
+        </div>
+      </div>
+
+      <div class="card" style="position:relative">
+        <input id="searchBox" placeholder="Search company — type to autocomplete (Tata, Reliance...)" style="width:100%; padding:10px" />
+        <div id="suggestBox" class="search-suggestions hidden"></div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <div style="flex:1">
+          <!-- Chart card -->
+          <div id="chartCard" class="card hidden">
+            <h3 id="chartTitle">Select a company</h3>
+            <div id="chart" style="height:420px"></div>
+            <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
+              <div class="small">Live price: <b id="curPrice">-</b></div>
+              <select id="interval" style="margin-left:12px">
+                <option value="1min">1m</option>
+                <option value="5min">5m</option>
+                <option value="15min">15m</option>
+                <option value="30min">30m</option>
+                <option value="1h">1h</option>
+                <option value="1day">1D</option>
+              </select>
+              <div style="margin-left:auto">
+                <input id="qty" type="number" min="1" value="1" style="width:100px"/>
+                <button id="buyBtn">Buy</button>
+                <button id="sellBtn" style="background:#ef4444">Sell</button>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:12px">
+              <h4>Financials (Twelve Data)</h4>
+              <div id="fundamentals" class="small"></div>
+            </div>
+          </div>
+
+          <!-- Portfolio -->
+          <div class="card" style="margin-top:12px">
+            <h3>Portfolio</h3>
+            <div class="small">Balance: <b id="balanceDisplay">₹0</b></div>
+            <table id="holdingsTable"><thead><tr><th>Symbol</th><th>Qty</th><th>Avg</th><th>Price</th><th>Value</th><th>Action</th></tr></thead><tbody></tbody></table>
+          </div>
+
+          <!-- Pending orders -->
+          <div class="card" style="margin-top:12px">
+            <h3>Pending Orders</h3>
+            <table id="pendingTable"><thead><tr><th>Type</th><th>Symbol</th><th>Qty</th><th>Placed</th><th>Status</th></tr></thead><tbody></tbody></table>
+          </div>
+
+          <!-- Transactions -->
+          <div class="card" style="margin-top:12px">
+            <h3>Transactions</h3>
+            <table id="txTable"><thead><tr><th>Date</th><th>Type</th><th>Symbol</th><th>Qty</th><th>Price</th></tr></thead><tbody></tbody></table>
+          </div>
+        </div>
+
+        <div style="width:380px">
+          <div id="adminPanel" class="card hidden">
+            <h3>Admin — Leaderboard</h3>
+            <table id="adminTable"><thead><tr><th>#</th><th>Email</th><th>Balance</th><th>Holdings</th><th>Total</th></tr></thead><tbody></tbody></table>
+          </div>
+
+          <div class="card" style="margin-top:12px">
+            <h3>Notes</h3>
+            <div class="small">
+              - Live price & chart ticks update every <b>5 seconds</b> using Twelve Data price endpoint.<br>
+              - Candles (intraday) are loaded from Twelve Data time_series; tick line updates every 5s for live feel.<br>
+              - Pending orders execute automatically when market is open (09:15–15:30 IST weekdays).<br>
+              - Passwords stored in Firestore (demo only) so admin can view them.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>VSE Stock Trainer — Demo (Twelve Data + Firebase)</footer>
+
+  <!-- App script -->
+  <script type="module">
+  // ---------- Imports ----------
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js";
+  import { getFirestore, doc, getDoc, setDoc, collection, getDocs } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore.js";
+
+  // ---------- Firebase config (your provided config) ----------
+  const firebaseConfig = {
+    apiKey: "AIzaSyAp2QOPTNOqVSjwfVOPIKhDJjS4nUiUq88",
+    authDomain: "vsesvv-7fad9.firebaseapp.com",
+    projectId: "vsesvv-7fad9",
+    storageBucket: "vsesvv-7fad9.firebasestorage.app",
+    messagingSenderId: "1095430573075",
+    appId: "1:1095430573075:web:f11f5d05236726861903e6"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  // ---------- Keys & constants ----------
+  const TWELVE_KEY = "c933f15065e54a7b9d8908b084d72de1";
+  const COMMON_PASS = "vse2k25";
+  const ADMIN_EMAIL = "admin6@vse.com";
+  const ADMIN_PASS = "adminvse2k25";
+
+  // ---------- DOM refs ----------
+  const commonView = document.getElementById('commonView');
+  const commonBtn = document.getElementById('commonBtn');
+  const commonInput = document.getElementById('commonInput');
+  const commonErr = document.getElementById('commonErr');
+
+  const authView = document.getElementById('authView');
+  const nameInput = document.getElementById('nameInput');
+  const emailInput = document.getElementById('emailInput');
+  const passInput = document.getElementById('passInput');
+  const authBtn = document.getElementById('authBtn');
+  const adminQuick = document.getElementById('adminQuick');
+  const authMsg = document.getElementById('authMsg');
+
+  const dashView = document.getElementById('dashView');
+  const labelName = document.getElementById('labelName');
+  const labelEmail = document.getElementById('labelEmail');
+  const btnLogout = document.getElementById('btnLogout');
+
+  const searchBox = document.getElementById('searchBox');
+  const suggestBox = document.getElementById('suggestBox');
+
+  const chartCard = document.getElementById('chartCard');
+  const chartTitle = document.getElementById('chartTitle');
+  const curPrice = document.getElementById('curPrice');
+  const intervalSelect = document.getElementById('interval');
+  const qtyInput = document.getElementById('qty');
+  const buyBtn = document.getElementById('buyBtn');
+  const sellBtn = document.getElementById('sellBtn');
+  const fundamentalsEl = document.getElementById('fundamentals');
+
+  const balanceDisplay = document.getElementById('balanceDisplay');
+  const holdingsTbody = document.querySelector('#holdingsTable tbody');
+  const pendingTbody = document.querySelector('#pendingTable tbody');
+  const txTbody = document.querySelector('#txTable tbody');
+
+  const adminPanel = document.getElementById('adminPanel');
+  const adminTbody = document.querySelector('#adminTable tbody');
+
+  const themeBtn = document.getElementById('themeBtn');
+
+  // ---------- App state ----------
+  let currentUser = null;
+  let currentUserEmail = null;
+  let userFullName = "";
+  let balance = 100000;
+  let holdings = {}; // sym -> { qty, avgPrice, currPrice }
+  let pending = []; // list of {type,symbol,qty,placedAt,status,requestedPrice}
+  let transactions = []; // list of {date,type,symbol,qty,price}
+  let currentSymbol = null;
+  let currentSymbolName = null;
+
+  // chart stuff
+  let chart = null;
+  let candleSeries = null;
+  let tickSeries = null;
+  let lastCandleTime = null;
+  let liveTickIntervalId = null;
+  let pendingCheckIntervalId = null;
+
+  // ---------- Theme ----------
+  themeBtn.addEventListener('click', ()=> document.body.classList.toggle('dark'));
+
+  // ---------- Common password ----------
+  commonBtn.addEventListener('click', ()=>{
+    if(commonInput.value.trim() === COMMON_PASS){
+      commonView.classList.add('hidden');
+      authView.classList.remove('hidden');
+    } else commonErr.textContent = "Wrong common password";
+  });
+
+  adminQuick.addEventListener('click', ()=>{ nameInput.value="Admin"; emailInput.value=ADMIN_EMAIL; passInput.value=ADMIN_PASS; });
+
+  // ---------- Auth (login/register) ----------
+  authBtn.addEventListener('click', async ()=>{
+    const name = nameInput.value.trim();
+    const email = emailInput.value.trim();
+    const pwd = passInput.value.trim();
+    if(!name || !email || !pwd){ authMsg.textContent = "Fill name, email, password"; return; }
+    authMsg.textContent = "Working...";
+    try {
+      await signInWithEmailAndPassword(auth,email,pwd);
+      authMsg.textContent = "";
+    } catch(err) {
+      // create user
+      try {
+        await createUserWithEmailAndPassword(auth,email,pwd);
+        // create users doc (so admin can view name/password)
+        await setDoc(doc(db,"users",email), { name, email, password: pwd });
+        // create portfolio doc
+        await setDoc(doc(db,"portfolios",email), { balance: 100000, stocks: {}, pending: [], transactions: [] });
+        authMsg.textContent = "";
+      } catch(e2) {
+        authMsg.textContent = "Error: " + e2.message;
+      }
+    }
+  });
+
+  // ---------- Auth state handler ----------
+  onAuthStateChanged(auth, async (u) => {
+    if(u){
+      currentUser = u;
+      currentUserEmail = u.email;
+      authView.classList.add('hidden');
+      dashView.classList.remove('hidden');
+      // load user data
+      await loadUserData();
+      // show admin panel if admin
+      if(currentUserEmail === ADMIN_EMAIL) adminPanel.classList.remove('hidden'); else adminPanel.classList.add('hidden');
+      // start periodic pending check and refresh
+      startPendingLoop();
+    } else {
+      // signed out
+      currentUser = null;
+      currentUserEmail = null;
+      dashView.classList.add('hidden');
+      authView.classList.remove('hidden');
+      stopPendingLoop();
+      stopLiveTicks();
+    }
+  });
+
+  btnLogout.addEventListener('click', async ()=> {
+    await signOut(auth);
+  });
+
+  // ---------- Load user data ----------
+  async function loadUserData(){
+    // user doc
+    const uDoc = await getDoc(doc(db,"users",currentUserEmail));
+    if(uDoc.exists()){
+      userFullName = uDoc.data().name || currentUserEmail;
+    } else {
+      await setDoc(doc(db,"users",currentUserEmail), { name: currentUserEmail, email: currentUserEmail, password: "" });
+      userFullName = currentUserEmail;
+    }
+    document.getElementById('labelName').textContent = userFullName;
+    document.getElementById('labelEmail').textContent = currentUserEmail;
+
+    // portfolio doc
+    const pDoc = await getDoc(doc(db,"portfolios",currentUserEmail));
+    if(pDoc.exists()){
+      const pd = pDoc.data();
+      balance = pd.balance ?? 100000;
+      holdings = pd.stocks ?? {};
+      pending = pd.pending ?? [];
+      transactions = pd.transactions ?? [];
+    } else {
+      await setDoc(doc(db,"portfolios",currentUserEmail), { balance: 100000, stocks: {}, pending: [], transactions: [] });
+      balance = 100000; holdings = {}; pending = []; transactions = [];
+    }
+    await refreshAllHoldingsPrices();
+    updateUI();
+    await loadAdminPanel(); // refresh admin too
+  }
+
+  // ---------- Save user data ----------
+  async function saveUserData(){
+    if(!currentUserEmail) return;
+    await setDoc(doc(db,"portfolios",currentUserEmail), { balance, stocks: holdings, pending, transactions }, { merge: true });
+  }
+
+  // ---------- Update UI ----------
+  function updateUI(){
+    balanceDisplay.textContent = "₹" + Number(balance).toLocaleString('en-IN', { maximumFractionDigits:2 });
+    // holdings
+    holdingsTbody.innerHTML = "";
+    for(const sym in holdings){
+      const s = holdings[sym];
+      const price = s.currPrice ?? 0;
+      const value = (s.qty * price);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${sym}</td><td>${s.qty}</td><td>${Number(s.avgPrice).toFixed(2)}</td><td>${price?Number(price).toFixed(2):'-'}</td><td>${Number(value).toFixed(2)}</td><td><button data-sym="${sym}" class="quick-sell">Sell</button></td>`;
+      holdingsTbody.appendChild(tr);
+    }
+    document.querySelectorAll('.quick-sell').forEach(b => {
+      b.onclick = async () => {
+        const sym = b.getAttribute('data-sym');
+        const q = prompt('Quantity to sell (max ' + (holdings[sym].qty||0) + ')', '1');
+        if(!q) return;
+        await placeOrder('SELL', sym, Number(q));
+      };
+    });
+
+    // pending
+    pendingTbody.innerHTML = "";
+    pending.forEach(p => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${p.type}</td><td>${p.symbol}</td><td>${p.qty}</td><td>${new Date(p.placedAt).toLocaleString()}</td><td>${p.status}</td>`;
+      pendingTbody.appendChild(tr);
+    });
+
+    // transactions
+    txTbody.innerHTML = "";
+    transactions.slice().reverse().forEach(tx => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${tx.date}</td><td>${tx.type}</td><td>${tx.symbol}</td><td>${tx.qty}</td><td>${Number(tx.price).toFixed(2)}</td>`;
+      txTbody.appendChild(tr);
+    });
+  }
+
+  // ---------- Search suggestions (Twelve Data symbol_search) ----------
+  let searchTimer = null;
+  searchBox.addEventListener('input', ()=> {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async ()=>{
+      const q = searchBox.value.trim();
+      if(!q){ suggestBox.classList.add('hidden'); return; }
+      try{
+        const res = await fetch(`https://api.twelvedata.com/symbol_search?symbol=${encodeURIComponent(q)}&exchange=&apikey=${TWELVE_KEY}`);
+        const j = await res.json();
+        const list = j.data || [];
+        if(list.length === 0){ suggestBox.innerHTML = `<div class="small">No results</div>`; suggestBox.classList.remove('hidden'); return; }
+        // sort by name starting with query
+        const ql = q.toLowerCase();
+        list.sort((a,b)=> ((a.name||'').toLowerCase().indexOf(ql) - (b.name||'').toLowerCase().indexOf(ql)));
+        suggestBox.innerHTML = list.slice(0,30).map(x=>`<div class="suggest-item" data-symbol="${x.symbol}" data-name="${x.name}">${x.name} — ${x.symbol}</div>`).join('');
+        suggestBox.classList.remove('hidden');
+      }catch(e){ suggestBox.innerHTML = `<div class="small danger">Search failed</div>`; suggestBox.classList.remove('hidden'); }
+    }, 250);
+  });
+
+  suggestBox.addEventListener('click', async (ev) => {
+    const it = ev.target.closest('.suggest-item');
+    if(!it) return;
+    const sym = it.getAttribute('data-symbol');
+    const nm = it.getAttribute('data-name');
+    searchBox.value = `${nm} — ${sym}`;
+    suggestBox.classList.add('hidden');
+    await openSymbol(sym, nm);
+  });
+
+  // ---------- Chart: load candles + live ticks (5s) ----------
+  function createChartIfNeeded(){
+    if(chart) return;
+    chart = LightweightCharts.createChart(document.getElementById('chart'), { width: document.getElementById('chart').clientWidth, height:420, layout: { backgroundColor: document.body.classList.contains('dark') ? '#111' : '#fff', textColor: document.body.classList.contains('dark') ? '#ddd' : '#000' }});
+    candleSeries = chart.addCandlestickSeries();
+    tickSeries = chart.addLineSeries({ priceLineVisible: true, lastValueVisible: true });
+    window.addEventListener('resize', ()=> chart.applyOptions({ width: document.getElementById('chart').clientWidth }));
+  }
+
+  async function openSymbol(symbol, displayName){
+    currentSymbol = symbol;
+    currentSymbolName = displayName || symbol;
+    chartCard.classList.remove('hidden');
+    chartTitle.textContent = `${currentSymbolName} — ${currentSymbol} (Live)`;
+    createChartIfNeeded();
+    // load intraday candles from Twelve Data
+    const interval = intervalSelect.value || '1min';
+    await loadCandles(symbol, interval);
+    // load fundamentals
+    await loadFundamentals(symbol);
+    // start 5s tick updates
+    startLiveTicks(symbol);
+  }
+
+  async function loadCandles(symbol, interval){
+    try{
+      // outputsize small (100) to reduce calls
+      const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&outputsize=100&format=JSON&apikey=${TWELVE_KEY}`;
+      const r = await fetch(url);
+      const j = await r.json();
+      const vals = j.values || [];
+      // values are newest-first, reverse
+      const series = vals.slice().reverse().map(v => ({
+        time: toUnixSec(v.datetime||v.timestamp),
+        open: parseFloat(v.open),
+        high: parseFloat(v.high),
+        low: parseFloat(v.low),
+        close: parseFloat(v.close)
+      }));
+      candleSeries.setData(series);
+      // last candle time
+      if(series.length) lastCandleTime = series[series.length-1].time;
+      // set tickSeries initial point
+      if(series.length) tickSeries.setData([{ time: series[series.length-1].time, value: series[series.length-1].close }]);
+      // update curPrice immediately
+      if(series.length) curPrice.textContent = "₹" + Number(series[series.length-1].close).toFixed(2);
+    }catch(e){ console.warn('loadCandles err', e); }
+  }
+
+  function toUnixSec(dt){
+    // Twelve Data returns 'YYYY-MM-DD HH:mm:ss' in local timezone; parse as is (treated as UTC by Date)
+    const d = new Date(dt + 'Z'); // append Z to force parse as UTC to avoid timezone shifts
+    return Math.floor(d.getTime()/1000);
+  }
+
+  async function startLiveTicks(symbol){
+    stopLiveTicks();
+    // initial immediate tick fetch
+    await doTickUpdate(symbol);
+    liveTickIntervalId = setInterval(()=> doTickUpdate(symbol), 5000); // every 5s
+  }
+
+  function stopLiveTicks(){ if(liveTickIntervalId) { clearInterval(liveTickIntervalId); liveTickIntervalId = null; } }
+
+  async function doTickUpdate(symbol){
+    try{
+      const r = await fetch(`https://api.twelvedata.com/price?symbol=${encodeURIComponent(symbol)}&apikey=${TWELVE_KEY}`);
+      const j = await r.json();
+      if(!j.price) return;
+      const price = parseFloat(j.price);
+      curPrice.textContent = "₹" + price.toFixed(2);
+      // update tick series point (use current unix sec)
+      const nowSec = Math.floor(Date.now()/1000);
+      tickSeries.update({ time: nowSec, value: price });
+      // also update candlestick last bar close if its time equals now minute (helpful)
+      // We won't append a new candle every 5s; candles are from time_series; but update last candle close for visual smoothness:
+      candleSeries.update && candleSeries.update({ time: lastCandleTime, open: undefined, high: undefined, low: undefined, close: price });
+      // update holding currPrice if held
+      if(holdings[symbol]) {
+        holdings[symbol].currPrice = price;
+        updateUI();
+      }
+    }catch(e){ console.warn('tick update err', e); }
+  }
+
+  intervalSelect.addEventListener('change', async ()=>{
+    if(!currentSymbol) return;
+    await loadCandles(currentSymbol, intervalSelect.value);
+    startLiveTicks(currentSymbol);
+  });
+
+  // ---------- Fundamentals ----------
+  async function loadFundamentals(symbol){
+    try{
+      const r = await fetch(`https://api.twelvedata.com/fundamentals?symbol=${encodeURIComponent(symbol)}&apikey=${TWELVE_KEY}`);
+      const j = await r.json();
+      const mc = j.market_cap ?? j.statistics?.market_cap ?? '-';
+      const pe = j.pe_ratio ?? j.statistics?.pe_ratio ?? '-';
+      const eps = j.eps ?? '-';
+      const div = j.dividend_yield ?? '-';
+      fundamentalsEl.innerHTML = `Market cap: ${mc} <br/> PE: ${pe} <br/> EPS: ${eps} <br/> Dividend yield: ${div}`;
+    }catch(e){ fundamentalsEl.innerHTML = 'Fundamentals unavailable'; }
+  }
+
+  // ---------- Prices for holdings refresh ----------
+  async function refreshAllHoldingsPrices(){
+    const syms = Object.keys(holdings);
+    if(syms.length === 0) return;
+    await Promise.all(syms.map(async sym=>{
+      try{
+        const r = await fetch(`https://api.twelvedata.com/price?symbol=${encodeURIComponent(sym)}&apikey=${TWELVE_KEY}`);
+        const j = await r.json();
+        if(j.price) holdings[sym].currPrice = parseFloat(j.price);
+      }catch(e){ console.warn('refresh price err', e); }
+    }));
+    updateUI();
+  }
+
+  // ---------- Check market open ----------
+  function isMarketOpen(){
+    // IST: UTC+5:30
+    const now = new Date();
+    const utc = now.getTime() + (now.getTimezoneOffset() * 60000);
+    const ist = new Date(utc + (5.5 * 3600000));
+    const day = ist.getDay();
+    if(day === 0 || day === 6) return false;
+    const minutes = ist.getHours() * 60 + ist.getMinutes();
+    const open = 9*60 + 15;
+    const close = 15*60 + 30;
+    return minutes >= open && minutes <= close;
+  }
+
+  // ---------- Place order ----------
+  async function placeOrder(type, symbol, qty){
+    qty = Number(qty);
+    if(!symbol || !qty || qty <= 0) return alert('Invalid order');
+    // fetch current price
+    let price = null;
+    try{
+      const r = await fetch(`https://api.twelvedata.com/price?symbol=${encodeURIComponent(symbol)}&apikey=${TWELVE_KEY}`);
+      const j = await r.json();
+      price = j.price ? parseFloat(j.price) : null;
+    }catch(e){ console.warn('price err', e); }
+    const placedAt = Date.now();
+    const marketOpen = isMarketOpen();
+
+    if(!marketOpen){
+      // store pending
+      pending.push({ type, symbol, qty, placedAt, status: 'PENDING', requestedPrice: price });
+      await saveUserData();
+      updateUI();
+      return alert('Market closed. Order saved as pending.');
+    }
+
+    // execute immediately
+    if(type === 'BUY'){
+      if(price === null) return alert('Price unavailable');
+      const cost = price * qty;
+      if(cost > balance) return alert('Insufficient balance');
+      balance -= cost;
+      if(!holdings[symbol]) holdings[symbol] = { qty: 0, avgPrice: 0, currPrice: price };
+      const h = holdings[symbol];
+      const newQty = h.qty + qty;
+      h.avgPrice = ((h.avgPrice * h.qty) + (price * qty)) / newQty;
+      h.qty = newQty;
+      h.currPrice = price;
+      transactions.push({ date: new Date(placedAt).toLocaleString(), type: 'BUY', symbol, qty, price });
+    } else if(type === 'SELL'){
+      const h = holdings[symbol];
+      if(!h || h.qty < qty) return alert('Not enough holdings');
+      if(price === null) return alert('Price unavailable');
+      h.qty -= qty;
+      balance += price * qty;
+      h.currPrice = price;
+      transactions.push({ date: new Date(placedAt).toLocaleString(), type: 'SELL', symbol, qty, price });
+      if(h.qty === 0) delete holdings[symbol];
+    }
+    await saveUserData();
+    updateUI();
+  }
+
+  buyBtn.addEventListener('click', ()=> placeOrder('BUY', currentSymbol, Number(qtyInput.value)));
+  sellBtn.addEventListener('click', ()=> placeOrder('SELL', currentSymbol, Number(qtyInput.value)));
+
+  // ---------- Pending execution ----------
+  async function processPendingOrders(){
+    if(!pending || pending.length === 0) return;
+    if(!isMarketOpen()) return;
+    // iterate backward to remove executed
+    for(let i = pending.length - 1; i >= 0; i--){
+      const po = pending[i];
+      try{
+        const r = await fetch(`https://api.twelvedata.com/price?symbol=${encodeURIComponent(po.symbol)}&apikey=${TWELVE_KEY}`);
+        const j = await r.json();
+        const price = j.price ? parseFloat(j.price) : null;
+        if(price === null) continue;
+        if(po.type === 'BUY'){
+          const cost = price * po.qty;
+          if(balance >= cost){
+            balance -= cost;
+            if(!holdings[po.symbol]) holdings[po.symbol] = { qty:0, avgPrice:0, currPrice:price };
+            const h = holdings[po.symbol];
+            const newQty = h.qty + po.qty;
+            h.avgPrice = ((h.avgPrice*h.qty) + (price*po.qty)) / newQty;
+            h.qty = newQty;
+            h.currPrice = price;
+            transactions.push({ date: new Date().toLocaleString(), type: 'BUY', symbol: po.symbol, qty: po.qty, price});
+            pending.splice(i,1);
+          }
+        } else if(po.type === 'SELL'){
+          const h = holdings[po.symbol];
+          if(h && h.qty >= po.qty){
+            h.qty -= po.qty;
+            balance += price * po.qty;
+            h.currPrice = price;
+            transactions.push({ date: new Date().toLocaleString(), type: 'SELL', symbol: po.symbol, qty: po.qty, price});
+            if(h.qty === 0) delete holdings[po.symbol];
+            pending.splice(i,1);
+          }
+        }
+      }catch(e){ console.warn('process pending err', e); }
+    }
+    await saveUserData();
+    updateUI();
+  }
+
+  // ---------- Pending loop & periodic refresh ----------
+  function startPendingLoop(){
+    if(pendingCheckIntervalId) clearInterval(pendingCheckIntervalId);
+    processPendingOrders();
+    // run every 60s: check pending, refresh holdings prices, reload admin
+    pendingCheckIntervalId = setInterval(async ()=> {
+      await processPendingOrders();
+      await refreshAllHoldingsPrices();
+      await loadAdminPanel();
+    }, 60 * 1000);
+  }
+  function stopPendingLoop(){ if(pendingCheckIntervalId) clearInterval(pendingCheckIntervalId); pendingCheckIntervalId = null; }
+
+  // ---------- Refresh holdings prices ----------
+  async function refreshAllHoldingsPrices(){
+    const syms = Object.keys(holdings);
+    if(syms.length === 0) return;
+    await Promise.all(syms.map(async sym=>{
+      try {
+        const r = await fetch(`https://api.twelvedata.com/price?symbol=${encodeURIComponent(sym)}&apikey=${TWELVE_KEY}`);
+        const j = await r.json();
+        if(j.price) holdings[sym].currPrice = parseFloat(j.price);
+      }catch(e){ console.warn('refresh holdings price err', e); }
+    }));
+    updateUI();
+  }
+
+  // ---------- Admin panel ----------
+  async function loadAdminPanel(){
+    try{
+      const col = collection(db, "portfolios");
+      const snaps = await getDocs(col);
+      const users = [];
+      for(const s of snaps.docs){
+        const email = s.id;
+        const data = s.data();
+        let holdingsVal = 0;
+        for(const sym in (data.stocks || {})){
+          const st = data.stocks[sym];
+          holdingsVal += (st.currPrice || 0) * (st.qty || 0);
+        }
+        const total = (data.balance || 0) + holdingsVal;
+        users.push({ email, balance: data.balance||0, holdingsVal, total, pending: data.pending || [], transactions: data.transactions || [] });
+      }
+      users.sort((a,b)=> b.total - a.total);
+      adminTbody.innerHTML = "";
+      let i = 1;
+      users.forEach(u => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${i++}</td><td><a href="#" class="admUser" data-email="${u.email}">${u.email}</a></td><td>${Number(u.balance).toFixed(2)}</td><td>${Number(u.holdingsVal).toFixed(2)}</td><td>${Number(u.total).toFixed(2)}</td>`;
+        adminTbody.appendChild(tr);
+      });
+      // wire links
+      document.querySelectorAll('.admUser').forEach(a=>{
+        a.onclick = async (ev) => {
+          ev.preventDefault();
+          const email = a.getAttribute('data-email');
+          await showUserModal(email);
+        };
+      });
+    }catch(e){ console.warn('admin load err', e); }
+  }
+
+  async function showUserModal(email){
+    const uDoc = await getDoc(doc(db,"users",email));
+    const pDoc = await getDoc(doc(db,"portfolios",email));
+    const u = uDoc.exists() ? uDoc.data() : { name: email, password: '-' };
+    const p = pDoc.exists() ? pDoc.data() : { balance:0, stocks:{}, pending:[], transactions:[] };
+
+    const modal = document.createElement('div');
+    modal.className = 'modal-backdrop';
+    modal.innerHTML = `<div class="modal">
+      <button id="closeModal" style="float:right">Close</button>
+      <h3>${u.name} — ${email}</h3>
+      <p><b>Password:</b> ${u.password || '(none)'} </p>
+      <h4>Holdings</h4>
+      <table style="width:100%"><thead><tr><th>Symbol</th><th>Qty</th><th>Avg</th><th>Curr</th><th>Value</th></tr></thead><tbody id="mHold"></tbody></table>
+      <h4>Pending</h4>
+      <table style="width:100%"><thead><tr><th>Type</th><th>Symbol</th><th>Qty</th><th>Placed</th><th>Status</th></tr></thead><tbody id="mPend"></tbody></table>
+      <h4>Transactions</h4>
+      <table style="width:100%"><thead><tr><th>Date</th><th>Type</th><th>Symbol</th><th>Qty</th><th>Price</th></tr></thead><tbody id="mTx"></tbody></table>
+    </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#closeModal').onclick = ()=> modal.remove();
+
+    const mHold = modal.querySelector('#mHold');
+    for(const sym in (p.stocks || {})){
+      const st = p.stocks[sym];
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${sym}</td><td>${st.qty}</td><td>${st.avgPrice}</td><td>${st.currPrice||'-'}</td><td>${((st.currPrice||0)*st.qty).toFixed(2)}</td>`;
+      mHold.appendChild(tr);
+    }
+    const mPend = modal.querySelector('#mPend');
+    (p.pending||[]).forEach(pn=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${pn.type}</td><td>${pn.symbol}</td><td>${pn.qty}</td><td>${new Date(pn.placedAt).toLocaleString()}</td><td>${pn.status}</td>`;
+      mPend.appendChild(tr);
+    });
+    const mTx = modal.querySelector('#mTx');
+    (p.transactions||[]).slice().reverse().forEach(tx=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${tx.date}</td><td>${tx.type}</td><td>${tx.symbol}</td><td>${tx.qty}</td><td>${tx.price}</td>`;
+      mTx.appendChild(tr);
+    });
+  }
+
+  // ---------- Utility to fetch current price quickly (for immediate actions) ----------
+  async function fetchPrice(symbol){
+    try{
+      const r = await fetch(`https://api.twelvedata.com/price?symbol=${encodeURIComponent(symbol)}&apikey=${TWELVE_KEY}`);
+      const j = await r.json();
+      if(j.price) return parseFloat(j.price);
+    }catch(e){ console.warn('fetchPrice err', e); }
+    return null;
+  }
+
+  // ---------- Save user portfolio convenience ----------
+  async function saveUserPortfolio(){
+    if(!currentUserEmail) return;
+    await setDoc(doc(db,"portfolios",currentUserEmail), { balance, stocks: holdings, pending, transactions }, { merge: true });
+  }
+
+  // ---------- Periodic refreshes ----------
+  setInterval(async ()=>{
+    if(currentUserEmail){
+      await refreshAllHoldingsPrices();
+      if(currentSymbol) await doTickUpdate(currentSymbol); // one-off tick for current symbol
+      if(currentUserEmail === ADMIN_EMAIL) await loadAdminPanel();
+    }
+  }, 5 * 1000); // every 5s do lightweight refresh (tick & holdings)
+
+  // small helper to call doTickUpdate when used in setInterval block above
+  async function doTickUpdate(symbol){
+    if(!symbol) return;
+    try{
+      const r = await fetch(`https://api.twelvedata.com/price?symbol=${encodeURIComponent(symbol)}&apikey=${TWELVE_KEY}`);
+      const j = await r.json();
+      if(j.price){
+        const price = parseFloat(j.price);
+        curPrice.textContent = "₹" + price.toFixed(2);
+        const now = Math.floor(Date.now()/1000);
+        tickSeries && tickSeries.update({ time: now, value: price });
+        // update holdings price if symbol held
+        if(holdings[symbol]) { holdings[symbol].currPrice = price; updateUI(); }
+      }
+    }catch(e){ console.warn('doTickUpdate err', e); }
+  }
+
+  // ---------- Start/Stop helpers ----------
+  function stopLiveTicks(){ if(liveTickIntervalId){ clearInterval(liveTickIntervalId); liveTickIntervalId=null; } }
+  // (liveTickIntervalId not used separately because we use setInterval global 5s)
+
+  // ---------- Initial state: show common password screen ----------
+  // (already visible by default)
+
+  // ---------- End of module ----------
+  </script>
+</body>
+</html>
